@@ -228,33 +228,43 @@ def run_multitask(args, cfg: dict, device: torch.device, use_amp: bool):
     epochs = args.epochs or cfg["training"]["epochs"]
     ckpt_dir = Path(cfg["paths"]["output_dir"]) / "checkpoints"
 
-    cls_loader = build_loader("classification", cfg, split="train", batch_size=batch_size)
-    seg_loader = build_loader("segmentation", cfg, split="train", batch_size=batch_size)
-    cloud_loader = build_loader("cloud", cfg, split="train", batch_size=batch_size)
+    enable_cls = args.ablation in (None, "seg_cls")
+    enable_seg = args.ablation in (None, "seg_cls", "seg_cloud")
+    enable_cloud = args.ablation in (None, "seg_cloud")
 
-    in_channels = cls_loader.dataset[0][0].shape[0]
-    seg_channels = seg_loader.dataset[0][0].shape[0]
-    cloud_channels = cloud_loader.dataset[0][0].shape[0]
-    if len({in_channels, seg_channels, cloud_channels}) != 1:
+    active_loaders = {}
+    if enable_cls:
+        active_loaders["cls"] = build_loader("classification", cfg, split="train", batch_size=batch_size)
+    if enable_seg:
+        active_loaders["seg"] = build_loader("segmentation", cfg, split="train", batch_size=batch_size)
+    if enable_cloud:
+        active_loaders["cloud"] = build_loader("cloud", cfg, split="train", batch_size=batch_size)
+
+    channel_counts = {k: l.dataset[0][0].shape[0] for k, l in active_loaders.items()}
+    if len(set(channel_counts.values())) != 1:
         raise ValueError(
-            f"Channel count mismatch across multitask datasets: "
-            f"classification={in_channels}, segmentation={seg_channels}, cloud={cloud_channels}. "
+            f"Channel count mismatch across active multitask datasets: {channel_counts}. "
             f"Align bands in configs/default.yaml."
         )
+    in_channels = next(iter(channel_counts.values()))
 
-    steps_per_epoch = args.steps_per_epoch or len(cls_loader)
-    cls_iter, seg_iter, cloud_iter = cycle(cls_loader), cycle(seg_loader), cycle(cloud_loader)
+    steps_per_epoch = args.steps_per_epoch or max(len(l) for l in active_loaders.values())
+    iters = {k: cycle(l) for k, l in active_loaders.items()}
+
+    num_cls = active_loaders["cls"].dataset.num_classes if enable_cls else cfg["data"]["classification"]["num_classes"]
+    num_seg = active_loaders["seg"].dataset.num_classes if enable_seg else 7
+    num_cloud = cfg["data"]["cloud"]["num_classes"]
 
     model = MultiTaskSatelliteNet(
         encoder_name=cfg["model"]["encoder"],
         pretrained=cfg["model"]["pretrained"],
         in_channels=in_channels,
-        num_classification_classes=cls_loader.dataset.num_classes,
-        num_segmentation_classes=seg_loader.dataset.num_classes,
-        num_cloud_classes=cfg["data"]["cloud"]["num_classes"],
-        enable_classification=True,
-        enable_segmentation=True,
-        enable_cloud=True,
+        num_classification_classes=num_cls,
+        num_segmentation_classes=num_seg,
+        num_cloud_classes=num_cloud,
+        enable_classification=enable_cls,
+        enable_segmentation=enable_seg,
+        enable_cloud=enable_cloud,
     ).to(device)
 
     cls_criterion = nn.BCEWithLogitsLoss()
@@ -263,52 +273,51 @@ def run_multitask(args, cfg: dict, device: torch.device, use_amp: bool):
     optimizer, scheduler = build_optimizer_and_scheduler(model.parameters(), cfg, epochs)
     scaler = make_grad_scaler(device, enabled=use_amp)
 
+    run_name = args.ablation if args.ablation else "multitask"
     best_loss = float("inf")
     for epoch in range(epochs):
         model.train()
         running = {"cls": 0.0, "seg": 0.0, "cloud": 0.0, "total": 0.0}
-        for _ in tqdm(range(steps_per_epoch), desc=f"Epoch {epoch + 1}/{epochs}"):
-            cls_images, cls_targets = next(cls_iter)
-            seg_images, seg_targets = next(seg_iter)
-            cloud_images, cloud_targets = next(cloud_iter)
-
-            cls_images, cls_targets = cls_images.to(device), cls_targets.to(device)
-            seg_images, seg_targets = seg_images.to(device), seg_targets.to(device)
-            cloud_images, cloud_targets = cloud_images.to(device), cloud_targets.to(device)
-
+        for _ in tqdm(range(steps_per_epoch), desc=f"Epoch {epoch + 1}/{epochs} ({run_name})"):
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, enabled=use_amp):
-                cls_out = model(cls_images, task="classification")
-                seg_out = model(seg_images, task="segmentation")
-                cloud_out = model(cloud_images, task="cloud")
-
-                loss_cls = cls_criterion(cls_out, cls_targets)
-                loss_seg = seg_criterion(seg_out, seg_targets)
-                loss_cloud = cloud_criterion(cloud_out, cloud_targets)
-                loss = loss_cls + loss_seg + loss_cloud
+                loss = torch.tensor(0.0, device=device)
+                if enable_cls:
+                    cls_images, cls_targets = next(iters["cls"])
+                    cls_images, cls_targets = cls_images.to(device), cls_targets.to(device)
+                    loss_cls = cls_criterion(model(cls_images, task="classification"), cls_targets)
+                    loss = loss + loss_cls
+                    running["cls"] += loss_cls.item()
+                if enable_seg:
+                    seg_images, seg_targets = next(iters["seg"])
+                    seg_images, seg_targets = seg_images.to(device), seg_targets.to(device)
+                    loss_seg = seg_criterion(model(seg_images, task="segmentation"), seg_targets)
+                    loss = loss + loss_seg
+                    running["seg"] += loss_seg.item()
+                if enable_cloud:
+                    cloud_images, cloud_targets = next(iters["cloud"])
+                    cloud_images, cloud_targets = cloud_images.to(device), cloud_targets.to(device)
+                    loss_cloud = cloud_criterion(model(cloud_images, task="cloud"), cloud_targets)
+                    loss = loss + loss_cloud
+                    running["cloud"] += loss_cloud.item()
 
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
-
-            running["cls"] += loss_cls.item()
-            running["seg"] += loss_seg.item()
-            running["cloud"] += loss_cloud.item()
             running["total"] += loss.item()
 
         scheduler.step()
         avg_loss = running["total"] / steps_per_epoch
-        print(
-            f"Epoch {epoch + 1}: total={avg_loss:.4f} "
-            f"cls={running['cls'] / steps_per_epoch:.4f} "
-            f"seg={running['seg'] / steps_per_epoch:.4f} "
-            f"cloud={running['cloud'] / steps_per_epoch:.4f}"
-        )
+        parts = [f"total={avg_loss:.4f}"]
+        for k in ("cls", "seg", "cloud"):
+            if k in active_loaders:
+                parts.append(f"{k}={running[k] / steps_per_epoch:.4f}")
+        print(f"Epoch {epoch + 1} [{run_name}]: " + " ".join(parts))
         best_loss = save_checkpoints(
-            model, ckpt_dir, "multitask", avg_loss, best_loss, epoch, args.save_all_epochs
+            model, ckpt_dir, run_name, avg_loss, best_loss, epoch, args.save_all_epochs
         )
 
-    print(f"Multitask training complete. Best checkpoint: {ckpt_dir / 'multitask_best.pt'}")
+    print(f"Training complete ({run_name}). Best checkpoint: {ckpt_dir / f'{run_name}_best.pt'}")
 
 
 def run_single_task(args, cfg: dict, device: torch.device, use_amp: bool):
@@ -434,6 +443,32 @@ def run_single_task(args, cfg: dict, device: torch.device, use_amp: bool):
         )
         print(f"\n[OOD Probe Result | m-SA-crop-type test] mIoU={ood_res['mIoU']:.4f}")
 
+        if args.bn_recal:
+            print("[BN-Recal] Running 1 unlabeled forward pass on m-SA-crop-type train batches...")
+            best_model.eval()
+            best_model.encoder.train()
+            with torch.no_grad():
+                for images, _ in tqdm(train_loader, desc="BN recalibration"):
+                    images = images.to(device)
+                    with torch.amp.autocast(device_type=device.type, enabled=use_amp):
+                        _ = best_model.encoder.forward_features(images)
+            best_model.eval()
+            recal_res = evaluate_task(
+                model=best_model,
+                task="segmentation",
+                cfg=cfg,
+                device=device,
+                split="test",
+                ood=True,
+                batch_size=batch_size,
+            )
+            delta = recal_res["mIoU"] - ood_res["mIoU"]
+            print(
+                f"[BN-Recal Result | m-SA-crop-type test] "
+                f"before={ood_res['mIoU']:.4f} | after={recal_res['mIoU']:.4f} | delta={delta:+.4f}"
+            )
+            ood_res = recal_res
+
         src_model, state = load_checkpoint_model(Path(args.checkpoint), cfg, device)
         if "segmentation_head.final.weight" in state:
             in_res = evaluate_task(
@@ -467,12 +502,15 @@ def main():
     )
     parser.add_argument(
         "--ablation", default=None,
-        choices=["segmentation_only", "classification_only", "cloud_only"],
+        choices=["segmentation_only", "classification_only", "cloud_only", "seg_cls", "seg_cloud"],
         help=(
-            "Disable the other two heads so the encoder only ever receives "
-            "gradients from one task — same model class as --task multitask, "
-            "used to produce the single-task baseline for the domain-shift comparison."
+            "Single-task or pairwise ablation: use segmentation_only / classification_only / "
+            "cloud_only with --task <matching>, or seg_cls / seg_cloud with --task multitask."
         ),
+    )
+    parser.add_argument(
+        "--bn-recal", action="store_true",
+        help="During --ood probe evaluation, run 1 unlabeled no_grad pass over m-SA-crop-type to recalibrate encoder BN stats and log before/after mIoU.",
     )
     parser.add_argument("--epochs", type=int, default=None, help="Override config epochs (default: 15 for --ood probe)")
     parser.add_argument("--batch-size", type=int, default=None, help="Override config batch_size")
@@ -486,8 +524,10 @@ def main():
     )
     args = parser.parse_args()
 
-    if args.ablation is not None and args.task == "multitask":
-        raise ValueError("--ablation is for single-task baselines; enable_* flags are already all True for --task multitask")
+    if args.ablation in ("segmentation_only", "classification_only", "cloud_only") and args.task == "multitask":
+        raise ValueError(f"--ablation {args.ablation} is for single-task runs; use --ablation seg_cls or seg_cloud with --task multitask")
+    if args.ablation in ("seg_cls", "seg_cloud") and args.task != "multitask":
+        raise ValueError(f"--ablation {args.ablation} requires --task multitask")
 
     with open(args.config) as f:
         cfg = yaml.safe_load(f)

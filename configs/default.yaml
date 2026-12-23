@@ -1,0 +1,94 @@
+project:
+  name: satellite-intel
+  seed: 42
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  output_dir: outputs
+
+# ──────────────────────────────────────────────────────────────────────
+# DATA SOURCE: GEO-Bench (unified, harmonized, verified installable:
+# `pip install geobench` == v1.1.0 on PyPI as of this writing).
+#
+# Replaces the earlier EuroSAT + DFC2020 + CloudSEN12 patchwork:
+#   - classification keeps REAL BigEarthNet data (10 real European
+#     countries, 43-class multi-label), just GEO-Bench-subsampled to a
+#     GPU-friendly size — not a synthetic substitute like EuroSAT was.
+#   - segmentation gets REAL cross-continent diversity (Benin + South
+#     Africa) instead of one Europe-only dataset.
+#   - cloud task is NOT part of GEO-Bench — kept as a separate source
+#     (CloudSEN12+ via download_cloudsen12.py), confirmed by inspecting
+#     the installed geobench package directly.
+# ──────────────────────────────────────────────────────────────────────
+
+data:
+  geobench_dir: data/raw/geobench   # set by scripts/download_geobench.py
+
+  # CORRECTED against a real download: the actual local layout nests task
+  # folders under a benchmark-version subfolder, and two task folder names
+  # differ from GEO-Bench's published task names. Confirmed directly from
+  # `dir` output on a real downloaded copy, not re-guessed.
+  #   data/raw/geobench/classification_v1.0/m-bigearthnet/
+  #   data/raw/geobench/segmentation_v1.0/m-cashew-plant/      (NOT m-cashew-plantation)
+  #   data/raw/geobench/segmentation_v1.0/m-SA-crop-type/      (capital SA, NOT m-sa-crop-type)
+
+  classification:
+    benchmark_subdir: classification_v1.0
+    dataset_name: m-bigearthnet
+    num_classes: 43          # BigEarthNet's full multi-label nomenclature
+    # Standardize to the 4 common RGB+NIR Sentinel-2 bands shared with CloudSEN12
+    # so the shared encoder receives a consistent 4-channel input in multitask mode.
+    bands: [B2, B3, B4, B8]
+
+  segmentation:
+    benchmark_subdir: segmentation_v1.0
+    # Two real cross-continent tasks. Train on one, evaluate zero-shot on
+    # the other for the project's cross-location domain-shift experiment.
+    train_dataset_name: m-cashew-plant     # Benin, Africa
+    test_dataset_name: m-SA-crop-type       # South Africa, Africa
+    bands: [B2, B3, B4, B8]
+    # num_classes differs per dataset — read from task_specs at runtime
+    # (see GeoBenchSegmentationDataset.num_classes), not hardcoded here.
+
+  cloud:
+    raw_path: data/raw/cloudsen12
+    processed_path: data/processed/cloudsen12
+    image_size: 512
+    num_classes: 4            # clear, thick cloud, thin cloud, cloud shadow
+    # CORRECTED after a real run: the full CloudSEN12-high repo is
+    # ~73-77GB (uncompressed int16 arrays), not small. By default,
+    # download_cloudsen12.py now only pulls the "val" split (smallest)
+    # and 4 bands (RGB+NIR) — roughly 1-2GB instead of 77GB.
+    available_split: val      # matches what download_cloudsen12.py fetches by default
+    note: >
+      Not part of GEO-Bench. Downloaded separately via
+      scripts/download_cloudsen12.py (Hugging Face mirror), selectively
+      filtered to the "val" split only by default.
+
+training:
+  batch_size: 32
+  num_workers: 4
+  epochs: 50
+  # NOTE: PyYAML's default loader does NOT parse bare scientific notation
+  # like "3e-4" as a float — it silently becomes a string, which then
+  # crashes torch.optim.AdamW with "'<=' not supported between float and
+  # str" (confirmed by a real run). Must include a decimal point: "3.0e-4".
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  optimizer: adamw
+  scheduler: cosine
+  mixed_precision: true
+
+model:
+  encoder: resnet50          # shared backbone across tasks
+  pretrained: true
+  task_heads:
+    classification: linear
+    segmentation: unet_decoder
+    cloud_restoration: lightweight_unet
+
+edge_deployment:
+  target_device: jetson_orin_nano
+  quantization: int8
+  pruning_ratio: 0.3

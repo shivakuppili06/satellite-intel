@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+data/
+outputs/
+*.pt
+*.pth
+*.zip
+.ipynb_checkpoints/
+*.egg-info/
+.env

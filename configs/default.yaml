@@ -15,7 +15,7 @@ paths:
 #   - classification keeps REAL BigEarthNet data (10 real European
 #     countries, 43-class multi-label), just GEO-Bench-subsampled to a
 #     GPU-friendly size — not a synthetic substitute like EuroSAT was.
-#   - segmentation gets REAL cross-continent diversity (Benin + South
+#   - segmentation gets REAL cross-hemisphere diversity (Benin + South
 #     Africa) instead of one Europe-only dataset.
 #   - cloud task is NOT part of GEO-Bench — kept as a separate source
 #     (CloudSEN12+ via download_cloudsen12.py), confirmed by inspecting
@@ -43,7 +43,7 @@ data:
 
   segmentation:
     benchmark_subdir: segmentation_v1.0
-    # Two real cross-continent tasks. Train on one, evaluate zero-shot on
+    # Two real cross-hemisphere tasks. Train on one, adapt the decoder on
     # the other for the project's cross-location domain-shift experiment.
     train_dataset_name: m-cashew-plant     # Benin, Africa
     test_dataset_name: m-SA-crop-type       # South Africa, Africa

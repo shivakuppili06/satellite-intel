@@ -1,5 +1,5 @@
 """
-Segmentation dataset wrapper around GEO-Bench's cross-continent tasks:
+Segmentation dataset wrapper around GEO-Bench's cross-hemisphere tasks:
     m-cashew-plantation  (Benin, Africa)
     m-sa-crop-type       (South Africa, Africa)
 

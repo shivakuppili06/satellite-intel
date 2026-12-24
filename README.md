@@ -2,8 +2,188 @@
 
 Lightweight, domain-robust satellite image intelligence pipeline combining:
 - **Classification** — GEO-Bench `m-bigearthnet` (real BigEarthNet data, 43-class multi-label, 10 real European countries)
-- **Segmentation** — GEO-Bench `m-cashew-plant` (Benin) + `m-SA-crop-type` (South Africa) — real cross-continent domain-shift pair
-- **Cloud detection / restoration** — CloudSEN12+ (separate source — not part of GEO-Bench, confirmed by inspecting the installed package)
+- **Segmentation** — GEO-Bench `m-cashew-plant` (Benin) + `m-SA-crop-type` (South Africa) — real cross-hemisphere domain-shift pair
+- **Cloud and shadow masking** — CloudSEN12+ (separate source — not part of GEO-Bench, confirmed by inspecting the installed package)
+
+## Satellite Intel web app
+
+Explore six Benin scenes, compare model predictions with a satellite image,
+or upload a four-band tile, JPG or PNG. The app includes a searchable local library,
+adjustable overlays, a vegetation index and PNG, TIFF and JSON exports.
+
+![Satellite Intel scene explorer](webapp/explorer.png)
+
+From the project root, with the Python dependencies and four matched study
+checkpoints available, run the following commands for the server and tests.
+
+```powershell
+.\venv\Scripts\python.exe webapp/server.py
+# In another terminal
+.\venv\Scripts\python.exe -m unittest webapp.test_server -v
+```
+
+Open [Scene explorer](http://127.0.0.1:8787/). To try a complete upload,
+choose **Export → Four-band source**, then **Upload image** and select the TIFF.
+The first launch processes sample tiles when the Benin dataset is present.
+For four-band scenes, **All Three** uses `multitask_best.pt` by default. The
+selector also offers **Segmentation Only**, **Seg + Classification** and
+**Seg + Cloud**. Each model runs its enabled heads on one shared encoder pass.
+The selector shows saved study scores alongside the current tile predictions.
+South African scores come from adapted probes with a different label set.
+The weights in `outputs/matched/checkpoints/`, the dataset
+and the SQLite database are local files excluded from version control.
+
+### Architecture and API
+
+The responsive JavaScript client requests JSON metadata and separate image
+layers from a Python HTTP server. CPU inference uses the saved ResNet-50.
+SQLite stores source bytes, numeric class IDs, previews and statistics in
+one transaction per scene in `outputs/atlas.sqlite3`. This single-user app
+binds to loopback. It has no authentication or public deployment configuration.
+
+| Method | Route | Response |
+|---|---|---|
+| GET | `/api/scenes` | Scene metadata, distributions and color palettes |
+| POST | `/api/scenes` | A new scene ID after inference. Send raw bytes with content type `image/tiff`, `image/jpeg` or `image/png` and optional URL-encoded `X-Name`. |
+| GET | `/api/scenes/{id}/{layer}` | Original file for `source` or PNG for `rgb`, `mask`, `labels` `cloud` or `ndvi` |
+| GET | `/api/scenes/{id}/prediction?model=multitask` | Model-specific scores and counts. Use the same query on mask, labels and cloud layers. |
+
+JPG and PNG screenshots up to 12 MiB and 24 megapixels support an RGB color overlay. The app counts pixels where green exceeds both red and blue by at least 10 on a 0?255 scale in a preview up to 2048 pixels per side. RGB scenes omit model labels and NDVI.
+
+For model inference and NDVI, use one uncompressed, strip-based 256 × 256 TIFF with B2, B3, B4 and B8
+in that order, up to 2 MiB. The app assumes values above one use a 10,000
+scale. Supply reflectance data, since an ordinary RGBA image has no NIR band.
+Numeric classes reflect the dataset metadata. The NDVI preview groups
+valid pixels into five ranges and excludes zero denominators.
+
+## Cross-hemisphere transfer study
+
+Does adding cloud masking improve crop segmentation transfer from Benin to South Africa?
+The source decoder learns seven classes. Each probe freezes the encoder, replaces the
+last layer and trains the decoder on ten South African classes for 15 epochs.
+Compare **South Africa test mIoU across regimes**. The two countries have different
+label sets, so their score difference cannot isolate geographic shift.
+
+| Source training | Benin valid mIoU | South Africa test mIoU | South Africa recalibrated mIoU |
+|---|---:|---:|---:|
+| Segmentation | 78.15% | 5.72% | 5.21% |
+| Segmentation + classification | 58.79% | 9.33% | 11.25% |
+| Segmentation + cloud | 58.92% | 8.85% | 5.73% |
+| All three | 56.43% | 7.69% | 5.50% |
+
+With original batch normalization statistics, adding cloud masking raised
+South Africa test mIoU by 3.13 percentage points over segmentation alone.
+Adding classification gave the highest test mIoU under both conditions.
+Recalibration helped only the classification pair. The three-task model
+dropped by 2.19 points after recalibration. These are single-seed results.
+
+The three-task model reached 35.25% micro-F1 and 43.08% micro-average
+precision on 1,000 classification validation images. Benin validation mIoU
+was 56.43% on 400 tiles. Cloud mIoU was 30.94% on 535 training tiles.
+
+### Encoder differences between the two validation sets
+
+Each value is the L2 distance between the two channel-mean vectors divided
+by the sum of their L2 norms. We used 400 Benin and 1,000 South African
+validation tiles. Smaller values indicate more similar channel means.
+
+| Source | Layer 1 | Layer 2 | Layer 3 | Layer 4 |
+|---|---:|---:|---:|---:|
+| Segmentation | 0.9718 | 0.9971 | 0.9983 | 0.9991 |
+| Segmentation + classification | 0.7240 | 0.5767 | 0.3668 | 0.6635 |
+| Segmentation + cloud | 0.2184 | 0.3001 | 0.3473 | 0.8212 |
+| All three | 0.2820 | 0.3421 | 0.3653 | 0.8213 |
+
+Both segmentation-only South Africa probes and the recalibrated multitask
+probe switched to FP32 after numerical instability. Other probes used mixed
+precision. These differences may affect comparisons. The downloaded CloudSEN12+
+`val` split was used in training, so no held-out cloud test accuracy is claimed.
+
+The local smoke test uses two samples and random initialization for engineering checks only.
+
+### Run from the repository root after dataset setup
+
+```powershell
+.\venv\Scripts\python.exe scripts/smoke.py
+.\venv\Scripts\python.exe scripts/preview.py --index 0
+.\venv\Scripts\python.exe scripts/experiment.py --dry-run
+.\venv\Scripts\python.exe scripts/experiment.py --out outputs/comparison --batch-size 2
+```
+
+The preview writes outputs/preview.png from the historical multitask checkpoint.
+Use --checkpoint to choose another three-head model. Class IDs are zero-based.
+The experiment needs a new output directory, several GB of checkpoint space and
+pretrained weights (downloaded on first use). A CUDA runtime is recommended.
+It trains all four sources for 50 epochs by default with one Benin loader per epoch
+and equal update counts. Auxiliary loaders cycle as needed. Best checkpoints use
+lowest training loss. The runner saves run.yaml, checkpoints, probe JSON, results.csv
+and feature_shift.csv. Add --bn-recal for a separate probe with one unlabeled
+South Africa train pass before decoder adaptation. The CloudSEN12 val split is
+used for training here, so cloud evaluation on that split is a training diagnostic.
+
+### Recoverable four-model comparison
+
+Run from the repository root with the CUDA environment active. On the local
+Windows installation the CUDA packages are in `outputs/cuda`.
+
+```powershell
+$env:PYTHONPATH = "$PWD\outputs\cuda;$PWD"
+$env:SATELLITE_MULTITASK_BN_FP32 = "1"
+.\venv\Scripts\python.exe -u scripts/experiment.py --out outputs/matched --recover --bn-recal
+```
+
+Run one copy at a time. After an interruption, repeat the same command.
+Each completed epoch saves weights, optimizer, scheduler, mixed-precision
+state and best loss. An interrupted epoch restarts from the beginning.
+The runner skips completed probe reports. Use a new folder for changed settings.
+
+The order is segmentation with cloud masking, segmentation with classification,
+segmentation alone, then all three tasks. Each source trains for 50 epochs.
+Each frozen encoder is tested with two 15-epoch South Africa decoder runs,
+one using the original batch normalization statistics and one recalibrated
+on target training tiles before adaptation. Compare South Africa mean IoU
+within the same condition. The primary contrast is cloud plus segmentation
+minus segmentation alone with the original statistics.
+
+The [local results table](outputs/matched/study-results.md) and
+[comparison report](outputs/matched/transfer-study.pdf) update after
+each probe and after feature analysis. Missing scores are pending. The
+`outputs/matched` directory also holds the probe JSON files with per-class IoU,
+pixel accuracy and confusion matrices (rows are true classes), `results.csv`
+and `feature_shift.csv`. Regenerate the PDF with
+`python scripts/study_report.py outputs/matched`. Generated data stays local.
+
+### Earlier Benin model
+
+The recovered epoch 28 model reached 84.52% pixel accuracy and 70.54% mean
+IoU on 400 validation images. A combined fine-tuning trial peaked at 61.93%
+pixel accuracy. On the first 32 validation images the original model scored
+81.55% in the original orientation, 36.45% after a horizontal flip and 23.70%
+after a 90-degree rotation, with predictions transformed back before scoring.
+This small check suggests orientation sensitivity. It cannot separate the
+effects of loss and learning rate during fine-tuning. The controlled study
+keeps the original orientation. The 95% validation target remains open.
+
+### Feature drift
+
+```bash
+python scripts/feature_shift.py outputs/checkpoints/segmentation_epoch50.pt outputs/checkpoints/multitask_epoch50.pt --samples 32 --out outputs/baseline32.csv
+```
+
+For each ResNet stage, pool each channel over validation tiles and spatial positions.
+Compare country vectors of means and population variances separately using
+||a-b|| / (||a|| + ||b||), with identical zero vectors scored zero.
+Omit --samples for full validation. A local seed-42 sample of 32 tiles per country gave
+
+| Stage | Segmentation mean drift | Multitask mean drift | Segmentation variance drift | Multitask variance drift |
+|---|---:|---:|---:|---:|
+| 1 | 0.8550 | 0.2419 | 0.8902 | 0.7324 |
+| 2 | 0.7629 | 0.4346 | 0.7655 | 0.7499 |
+| 3 | 0.7202 | 0.3943 | 0.7378 | 0.7194 |
+| 4 | 0.7820 | 0.5797 | 0.7191 | 0.7138 |
+
+Lower drift alone does not establish useful transfer. The old multitask model
+also scored poorly on Benin. Use the matched runs to evaluate the auxiliary tasks.
 
 ## Why GEO-Bench
 
@@ -12,7 +192,7 @@ CloudSEN12 to fit disk constraints, but EuroSAT's domain-shift split was
 synthetic, not real geographic diversity. GEO-Bench is a single,
 harmonized benchmark package (`pip install geobench`, verified v1.1.0 on
 PyPI) that keeps the **real** BigEarthNet multi-country diversity and
-adds **real** cross-continent segmentation (Benin vs. South Africa),
+adds **real** cross-hemisphere segmentation (Benin vs. South Africa),
 while staying GPU-friendly in size. The cloud task is not part of
 GEO-Bench and is kept as a separate download.
 
@@ -137,14 +317,3 @@ By default, checkpoints save to `outputs/checkpoints/<run_name>_best.pt` and `<r
   `geobench/segmentation_v1.0/m-SA-crop-type/` (capital SA, not
   `m-sa-crop-type`). `configs/default.yaml` and both `geobench_*.py`
   wrappers now use the correct `benchmark_subdir` + exact folder names.
-
-## Roadmap (6 months)
-
-| Month | Milestone |
-|---|---|
-| 1 | Download + verify GEO-Bench and CloudSEN12+; confirm dataloaders run end-to-end |
-| 2 | Baseline classification (m-bigearthnet) + baseline segmentation (m-cashew-plant) |
-| 3 | Cloud-aware restoration module (CloudSEN12+), measure end-task gain |
-| 4 | Cross-continent domain-shift experiment: train Benin, zero-shot test South Africa (`--ood`) |
-| 5 | Lightweight/edge optimization (quantization, pruning) for Jetson-class deployment |
-| 6 | Evaluation writeup, ablations, polish, portfolio/paper packaging |

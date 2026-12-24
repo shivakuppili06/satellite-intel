@@ -35,7 +35,6 @@ from src.datasets import (
 from src.models import MultiTaskSatelliteNet
 from src.utils.metrics import (
     domain_shift_report,
-    mean_iou,
     multilabel_f1,
     multilabel_map,
 )
@@ -86,6 +85,7 @@ def load_checkpoint_model(
 ) -> Tuple[MultiTaskSatelliteNet, Dict[str, torch.Tensor]]:
     state = torch.load(checkpoint_path, map_location=device, weights_only=True)
 
+    state = state.get("model_state_dict", state.get("state_dict", state))
     # Infer input channels and enabled heads directly from checkpoint tensor shapes
     # so both older epoch50.pt checkpoints and ablation/probe checkpoints load cleanly.
     in_channels = 4
@@ -140,6 +140,10 @@ def evaluate_task(
     use_amp = bool(cfg["training"].get("mixed_precision", False)) and device.type == "cuda"
     preds_list = []
     targets_list = []
+    if task != "classification":
+        n = ds.num_classes if hasattr(ds, "num_classes") else cfg["data"]["cloud"]["num_classes"]
+        counts = torch.zeros(n*n, dtype=torch.long)
+        samples = 0
 
     for step, (images, targets) in enumerate(tqdm(loader, desc=f"Eval {task}" + (" (OOD)" if ood else ""))):
         if max_batches is not None and step >= max_batches:
@@ -150,14 +154,17 @@ def evaluate_task(
 
         if task == "classification":
             preds_list.append(logits.float().cpu())
+            targets_list.append(targets.cpu())
         else:
-            preds_list.append(logits.argmax(dim=1).to(torch.uint8).cpu())
-        targets_list.append(targets.cpu())
-
-    all_preds = torch.cat(preds_list, dim=0)
-    all_targets = torch.cat(targets_list, dim=0)
+            pred = logits.argmax(dim=1).cpu()
+            if pred.shape != targets.shape or logits.shape[1] != n:
+                raise ValueError("Segmentation output does not match dataset")
+            counts += torch.bincount((targets.long()*n + pred).flatten(), minlength=n*n)
+            samples += len(targets)
 
     if task == "classification":
+        all_preds = torch.cat(preds_list, dim=0)
+        all_targets = torch.cat(targets_list, dim=0)
         f1 = multilabel_f1(all_preds, all_targets)
         map_score = multilabel_map(all_preds, all_targets)
         return {
@@ -168,14 +175,20 @@ def evaluate_task(
             "micro_map": float(map_score),
         }
 
-    num_classes = ds.num_classes if hasattr(ds, "num_classes") else cfg["data"]["cloud"]["num_classes"]
-    miou = mean_iou(all_preds.long(), all_targets, num_classes=num_classes)
+    matrix = counts.reshape(n,n)
+    union = matrix.sum(0) + matrix.sum(1) - matrix.diag()
+    iou = matrix.diag().double()/union
+    if not samples:
+        raise ValueError("No evaluation samples")
     return {
         "task": task + ("_ood" if ood else ""),
         "split": _normalize_split(task, cfg, split),
-        "samples": len(all_targets),
-        "num_classes": num_classes,
-        "mIoU": float(miou),
+        "samples": samples,
+        "num_classes": n,
+        "mIoU": iou.nanmean().item(),
+        "pixel_accuracy": matrix.diag().sum().item()/matrix.sum().item(),
+        "per_class_iou": [v.item() if u else None for v,u in zip(iou,union)],
+        "confusion_matrix": matrix.tolist(),
     }
 
 
@@ -191,7 +204,7 @@ def main():
     parser.add_argument("--max-batches", type=int, default=None, help="Optional batch limit for quick smoke evaluation")
     args = parser.parse_args()
 
-    with open(args.config) as f:
+    with open(args.config, encoding="utf8") as f:
         cfg = yaml.safe_load(f)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

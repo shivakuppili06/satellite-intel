@@ -11,8 +11,6 @@ Explore six Benin scenes, compare model predictions with a satellite image,
 or upload a four-band tile, JPG or PNG. The app includes a searchable local library,
 adjustable overlays, a vegetation index and PNG, TIFF and JSON exports.
 
-![Satellite Intel scene explorer](webapp/explorer.png)
-
 From the project root, with the Python dependencies and four matched study
 checkpoints available, run the following commands for the server and tests.
 
@@ -66,7 +64,7 @@ label sets, so their score difference cannot isolate geographic shift.
 
 | Source training | Benin valid mIoU | South Africa test mIoU | South Africa recalibrated mIoU |
 |---|---:|---:|---:|
-| Segmentation | 78.15% | 5.72% | 5.21% |
+| Segmentation (FP32 transfer after instability) | 78.15% | 5.72% | 5.21% |
 | Segmentation + classification | 58.79% | 9.33% | 11.25% |
 | Segmentation + cloud | 58.92% | 8.85% | 5.73% |
 | All three | 56.43% | 7.69% | 5.50% |
@@ -89,7 +87,7 @@ validation tiles. Smaller values indicate more similar channel means.
 
 | Source | Layer 1 | Layer 2 | Layer 3 | Layer 4 |
 |---|---:|---:|---:|---:|
-| Segmentation | 0.9718 | 0.9971 | 0.9983 | 0.9991 |
+| Segmentation (FP32 transfer) | 0.9718 | 0.9971 | 0.9983 | 0.9991 |
 | Segmentation + classification | 0.7240 | 0.5767 | 0.3668 | 0.6635 |
 | Segmentation + cloud | 0.2184 | 0.3001 | 0.3473 | 0.8212 |
 | All three | 0.2820 | 0.3421 | 0.3653 | 0.8213 |
@@ -98,6 +96,42 @@ Both segmentation-only South Africa probes and the recalibrated multitask
 probe switched to FP32 after numerical instability. Other probes used mixed
 precision. These differences may affect comparisons. The downloaded CloudSEN12+
 `val` split was used in training, so no held-out cloud test accuracy is claimed.
+
+At seed 42, smaller layer-4 mean drift ranked the models in the same order
+as higher standard South Africa test mIoU. Classification paired with
+segmentation had 0.6635 drift and 9.33% mIoU, cloud masking had 0.8212 and
+8.85%, all three had 0.8213 and 7.69%, and segmentation alone (FP32 transfer)
+had 0.9991 and 5.72%. Cloud masking had the lowest drift in layers 1 through
+3 but ranked second on transfer. The middle layer-4 values nearly tie. Four
+models, a precision difference and a changed ranking after recalibration
+limit this to a descriptive association. See [all 16 measurements](results/feature_shift.csv).
+
+### Replication and demo checks
+
+The tables above use seed 42. Run `python scripts/seed_study.py` after the
+matched study to fit only the classification pair and segmentation baseline
+at seeds 43 and 44. Each model gets 50 source epochs and both 15-epoch
+transfer variants. Keep one queue active. Recovery uses separate seed
+folders. The script emits raw scores and reports mean and sample standard
+deviation in percentage points only for complete three-seed groups.
+Repeating seeds measures sensitivity to initialization and sample order.
+It cannot resolve the FP32 versus mixed-precision comparison.
+
+Run `python scripts/loss_audit.py` once to compare pixel cross-entropy and
+mIoU for the selected seed-42 baseline and three-task checkpoints on all
+1,350 training and 400 validation images in FP32 evaluation mode. This
+checks the generalization gap at the saved weights. Historical validation
+loss curves cannot be reconstructed from the best and last checkpoints.
+
+The local explorer displays the three highest sigmoid scores using the
+GEO-Bench class names and the mean winning pixel probability for each mask.
+These scores are uncalibrated. Crop masks retain numeric class IDs.
+`python scripts/package_demo.py` creates a local archive with four source
+models, code, pinned dependencies and installation instructions. Keep
+the server bound to localhost. The archive excludes user uploads and data.
+
+Future work includes dedicated RGB modelling, ONNX and INT8 conversion,
+an independent cloud test set and improving South Africa generalization.
 
 The local smoke test uses two samples and random initialization for engineering checks only.
 

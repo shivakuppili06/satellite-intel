@@ -49,7 +49,7 @@ def render(root):
     baseline = rows.get(("segmentation_segmentation_only",""))
     fp32 = baseline and baseline.get("precision") == "FP32"
     if fp32:
-        names["segmentation_segmentation_only"] = "Baseline (FP32 probe/eval)"
+        names["segmentation_segmentation_only"] = "Baseline (FP32 transfer)"
     for x, title in zip([36,181,281,378,477], ["Training tasks","Benin mIoU","SA mIoU","SA accuracy","SA mIoU (BN)"]):
         text(x,208,title,9,True,green)
     for i,(key,name) in enumerate(names.items()):
@@ -95,7 +95,6 @@ def render(root):
     lines.extend(["", "Training used the downloaded CloudSEN12+ `val` split. Held-out cloud accuracy is unknown."])
     lines.extend(["", "Each source includes segmentation. Compare scores within each column.",
                   "Benin and South Africa have different target classes.", ""])
-    (root / "study-results.md").write_text("\n".join(lines), encoding="utf8")
     if not drift and (root/"orientation.json").exists():
         values = json.loads((root/"orientation.json").read_text())
         text(36,433,"Why this study preserves image orientation",15,True)
@@ -119,9 +118,21 @@ def render(root):
             for j in range(4):
                 value=drift.get((key,f"layer{j+1}"))
                 text(181+j*99,y,"—" if value is None else f"{value:.4f}")
+    if len(drift) == 16 and all((name,"") in rows for name in names):
+        order = sorted(names, key=lambda k: drift[k,"layer4"])
+        ranking = sorted(names, key=lambda k: -rows[k,""]["sa_test"]["mIoU"])
+        if order == ranking:
+            text(36,629,"Lower stage 4 drift tracks higher standard transfer mIoU here. Four models cannot establish prediction.",8,True,green)
+            lines += ["Lower layer-4 drift tracked higher standard transfer mIoU in this four-model comparison."]
+            for key in order:
+                lines.append(f"- {names[key]} had {drift[key,'layer4']:.4f} drift and {rows[key,'']['sa_test']['mIoU']:.2%} test mIoU.")
+            if min(names,key=lambda k: drift[k,"layer1"]) != ranking[0]:
+                lines.append("The lowest first-layer drift did not identify the best transfer model.")
+    lines += ["", "Future work includes RGB modelling, ONNX and INT8, independent cloud evaluation and improved transfer."]
+    (root / "study-results.md").write_text("\n".join(lines),encoding="utf8")
     evaluation = root / "evaluation.txt"
     if evaluation.is_file():
-        text(36,646,"Final three-task evaluation",14,True)
+        text(36,646,"Three-task evaluation",14,True)
         text(36,670,evaluation.read_text(encoding="utf8").strip(),9)
         text(36,722,"Training used the downloaded CloudSEN12+ val split. Held-out cloud accuracy is unknown.",9)
         text(36,743,"Compare within each country. The label sets differ, and this study used one seed.",9,True,green)
@@ -130,6 +141,7 @@ def render(root):
         text(36,677,"Compare models within each country. The two countries use different label sets.\n"
              "Training used the downloaded CloudSEN12+ val split. Held-out cloud accuracy is unknown.\n"
              "Repeat this single-seed study before drawing broader conclusions.",10)
+    text(36,763,"Future work includes RGB models, ONNX/INT8, independent cloud testing and improved transfer.",8)
     target = root / "transfer-study.pdf"
     tmp = root / "transfer-study.next.pdf"
     fig.savefig(tmp)

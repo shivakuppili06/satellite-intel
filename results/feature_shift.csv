@@ -1,0 +1,17 @@
+checkpoint,stage,seed,benin_n,sa_n,mean_drift,variance_drift
+outputs\matched\checkpoints\seg_cloud_best.pt,layer1,42,400,1000,0.21839480618440316,0.8258983365940409
+outputs\matched\checkpoints\seg_cloud_best.pt,layer2,42,400,1000,0.30006817769459887,0.6322856755382176
+outputs\matched\checkpoints\seg_cloud_best.pt,layer3,42,400,1000,0.34725467632559626,0.5191217700052716
+outputs\matched\checkpoints\seg_cloud_best.pt,layer4,42,400,1000,0.8211968847343253,0.7360560526612094
+outputs\matched\checkpoints\seg_cls_best.pt,layer1,42,400,1000,0.7239681528414257,0.6249486545609871
+outputs\matched\checkpoints\seg_cls_best.pt,layer2,42,400,1000,0.5766803040083296,0.6113707305347277
+outputs\matched\checkpoints\seg_cls_best.pt,layer3,42,400,1000,0.3667903588194669,0.7313668085993374
+outputs\matched\checkpoints\seg_cls_best.pt,layer4,42,400,1000,0.6635131173014607,0.6570182023631046
+outputs\matched\checkpoints\segmentation_segmentation_only_best.pt,layer1,42,400,1000,0.9718354693348633,0.987967579563341
+outputs\matched\checkpoints\segmentation_segmentation_only_best.pt,layer2,42,400,1000,0.997096755180367,0.9995466432858972
+outputs\matched\checkpoints\segmentation_segmentation_only_best.pt,layer3,42,400,1000,0.9983063630775455,0.999913460872432
+outputs\matched\checkpoints\segmentation_segmentation_only_best.pt,layer4,42,400,1000,0.999064017774069,0.9999231911257771
+outputs\matched\checkpoints\multitask_best.pt,layer1,42,400,1000,0.2819992130552262,0.7574533729444829
+outputs\matched\checkpoints\multitask_best.pt,layer2,42,400,1000,0.3420813650497468,0.6024990693676429
+outputs\matched\checkpoints\multitask_best.pt,layer3,42,400,1000,0.3653004077971758,0.36994474023361545
+outputs\matched\checkpoints\multitask_best.pt,layer4,42,400,1000,0.8212839343442987,0.7193894842898805

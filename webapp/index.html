@@ -1,0 +1,43 @@
+﻿<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Satellite Intel · Scene explorer</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<header><div class="wrap row"><a href="#explore" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#104e44"/><path d="M7 24l13 7 13-7M7 19l13 7 13-7" stroke="#a2edb9" fill="none" stroke-width="2.1"/><path d="M6 14l14-7 14 7-14 7z" fill="#d6fa99"/></svg>Satellite Intel</a>
+<nav><a href="#explore" data-icon="map">Explorer</a><a href="#library" data-icon="grid">Library</a></nav>
+<button class="primary" id="upload" data-icon="upload">Upload image</button></div></header>
+<main class="wrap"><div id="notice" role="status">Loading saved scenes…</div>
+<section id="explore" hidden>
+<div class="row heading"><div><span class="kicker" id="region"></span><h1 id="title"></h1><div class="meta" id="meta"></div></div>
+<button id="export" data-icon="download">Export</button></div>
+<div class="layout">
+<div class="card viewer">
+<div class="row tools"><div class="tabs" id="views"><button data-view="rgb">Original</button><button data-view="overlay">Analysis</button><button data-view="split" data-icon="split">Compare</button></div>
+<div class="row"><button id="fit" class="icon" aria-pressed="false">Fit tile</button><button id="expand" class="icon" title="Expand viewer" aria-label="Expand viewer" data-icon="expand"></button></div></div>
+<div id="canvas">
+<div id="scene"><img id="base" alt="Contrast-stretched satellite tile"><img id="layer" alt="Analysis layer"></div>
+<span class="tag left">Original</span><span class="tag right"></span>
+<div id="divider"><span>‹ &nbsp; ›</span></div>
+<input type="range" aria-label="Comparison position" id="slider" value="50" min="0" max="100">
+<div class="zoom"><button aria-label="Zoom in" id="plus">+</button><button id="reset" title="Reset zoom">1×</button><button id="minus" aria-label="Zoom out">−</button></div>
+</div></div>
+<aside class="card">
+<div class="row"><h2>Scene analysis</h2><button class="icon" id="about" data-icon="info" aria-label="About analysis"></button></div>
+<div id="modelBox">
+<label for="model">Model selector</label>
+<select id="model"><option value="multitask">All Three</option><option value="seg_only">Segmentation Only</option><option value="seg_cls">Seg + Classification</option><option value="seg_cloud">Seg + Cloud</option></select>
+<div id="scores" role="status"></div><div id="classification"></div>
+</div>
+<label for="mode">Analysis layer</label>
+<select id="mode"><option value="mask">Land cover segmentation</option><option value="ndvi">Vegetation index (NDVI)</option><option value="cloud">Cloud mask</option></select>
+<div class="row opacity"><label for="alpha">Layer opacity</label><output id="percent"></output></div>
+<input type="range" min="0" max="100" value="78" id="alpha">
+<hr><div class="row"><h3>Pixel distribution</h3><span id="count"></span></div>
+<div id="bar"></div><div id="legend"></div>
+<div id="foot"></div>
+</aside></div>
+<div class="row shelf"><h2>Recent scenes</h2><a href="#library">View library &nbsp;→</a></div>
+<div id="recent" class="tiles"></div>
+</section>
+<section id="library" hidden><div class="row heading"><h1>Scene library</h1><input type="search" id="search" placeholder="Search scenes" aria-label="Search scenes"></div><div id="all" class="tiles"></div></section>
+</main>
+<dialog id="modal"><div class="row"><h2 id="dialogTitle"></h2><button class="icon" aria-label="Close" id="close">×</button></div><div id="content"></div></dialog>
+</body></html>

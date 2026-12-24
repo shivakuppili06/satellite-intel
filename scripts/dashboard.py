@@ -194,7 +194,7 @@ def page():
                 result = json.loads(path.read_text())
             except json.JSONDecodeError:
                 continue
-            name = path.stem.split("_best_ood")[0]
+            name = path.stem.split("_best_ood")[0] + " (" + result.get("precision","AMP") + ")"
             bn = "yes" if result["bn_recal"] else "no"
             sa = result["sa_test"]
             results.append(f'<tr><td>{escape(name)}</td><td>{bn}</td><td>{sa["pixel_accuracy"]:.2%}</td><td>{sa["mIoU"]:.2%}</td></tr>')
@@ -204,6 +204,13 @@ def page():
         <table style="width:100%;text-align:left"><tr><th>Source</th><th>Recalibrated</th><th>Pixel accuracy</th><th>mIoU</th></tr>
         {"".join(results)}</table></section><h2>Earlier Benin experiments</h2>''')
         cards.insert(0, training_metrics(matched))
+    seed_log = read("seed_study.log")
+    if seed_log:
+        command = next((s for s in reversed(seed_log.splitlines()) if "scripts/train.py" in s), "")
+        tail = read("seed_progress.log", 4096).splitlines()
+        latest = "Seed study complete" if "Seed study complete" in seed_log else (tail[-1] if tail else "Starting")
+        done = sum(len(list((ROOT/f"seed{seed}").glob("*_ood_probe*.json"))) for seed in (43,44))
+        cards.insert(0, f"<section><h2>Seeds 43 and 44 · {done}/8 transfer results</h2><code>{escape(command)}</code><p>Baseline transfer uses FP32 after instability. Classification transfer uses mixed precision.</p></section>")
     progress = re.search(r"(\d+)%\|", latest)
     bar = f'<progress max="100" value="{progress[1]}"></progress>' if progress else ""
     return f"""<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=10>

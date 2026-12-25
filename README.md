@@ -115,7 +115,8 @@ limit this to a descriptive association. See [all 16 measurements](results/featu
 
 The classification pair led the baseline on South African test mIoU in both runs.
 Its lead narrowed from 3.62 to 0.98 percentage points, averaging 2.30 points
-using unrounded scores. Seed 43 fell within the proposed 7–12% range.
+using unrounded scores. The paired differences had a sample SD of 1.86
+points. The direction held, but the evidence remains preliminary.
 Two seeds establish the observed ordering only. They cannot establish
 statistical significance, a stable effect size or a causal explanation.
 The comparison with all three tasks and the recalibrated results remain
@@ -131,7 +132,11 @@ single-seed observations. SD is the sample standard deviation across seeds.
 | All three | 0.7388 | 2.1059 | 80.11% | 56.41% | 23.70 pp |
 
 The [audit](results/loss_audit.csv) measured both splits in FP32 evaluation
-mode. Both gaps are consistent with overfitting. The logged three-task
+mode. The baseline nearly fit the training set. The three-task model had
+the larger mIoU gap and the larger increase in cross-entropy. Both gaps
+are consistent with overfitting. The audit cannot prove memorization,
+quantify any inflation in the baseline validation score, or assess the
+classification pair, which was outside this audit. The logged three-task
 segmentation loss of 0.0057 at epoch 50 differs sharply from the fixed
 checkpoint training loss of 0.7388. Training used changing weights and
 batch statistics. Evaluation used saved weights and fixed statistics.

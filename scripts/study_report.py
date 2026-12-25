@@ -164,6 +164,7 @@ def render(root):
 def replication_page(pdf, root, stats, audit):
     import matplotlib.pyplot as plt
     from textwrap import fill
+    from statistics import stdev
     fig = plt.figure(figsize=(8.5,11))
     def line(x,y,msg,size=10,bold=False,green=False):
         fig.text(x/612,1-y/792,msg,fontsize=size,weight="bold" if bold else "normal",
@@ -175,8 +176,8 @@ def replication_page(pdf, root, stats, audit):
     delta=[scores[pair,k]-scores[base,k] for k in ("42","43")]
     line(36,30,"SATELLITE INTEL    /    STANDARD TRANSFER    /    SEEDS 42 AND 43",10,True,True)
     line(36,60,"Crop segmentation across two seeds",21,True)
-    line(36,105,"Classification led in both runs" if min(delta)>0 else "Results varied by seed",16,True,True)
-    line(36,138,fill(f"Adding classification changed South Africa test mIoU by {delta[0]:+.2f} points at seed 42 and {delta[1]:+.2f} at seed 43. The average difference was {sum(delta)/2:+.2f} points. Only these two models repeated standard transfer.",94))
+    line(36,105,"A preliminary lead across two seeds" if min(delta)>0 else "Results varied by seed",16,True,True)
+    line(36,138,fill(f"On the South Africa test set, the classification pair scored {delta[0]:+.2f} points versus the baseline at seed 42 and {delta[1]:+.2f} at seed 43. The paired difference averaged {sum(delta)/2:+.2f} percentage points with a sample SD of {stdev(delta):.2f} points.",94))
     def row(y,cols,positions,bold=False):
         for x,v in zip(positions,cols):
             line(x,y,v,9,bold,bold)
@@ -188,7 +189,7 @@ def replication_page(pdf, root, stats, audit):
             *[f"{scores[m,k]:.2f}%" for k in ("42","43")],
             *[f"{float(r[k+'_mean']):.2f} ± {float(r[k+'_sample_sd']):.2f}%" for k in ("sa","benin")]],x)
     line(36,281,fill("The baseline used FP32 after numerical instability. The classification pair used mixed precision. This difference may affect the ranking. SD is the sample standard deviation. Two runs cannot establish statistical significance.",106),9)
-    line(36,342,"Both models show a training–validation gap",15,True)
+    line(36,342,"Benin training and validation scores diverged",15,True)
     line(36,372,"Seed 42    /    1,350 training tiles and 400 validation tiles    /    FP32 evaluation",10,True,True)
     x=[36,202,285,370,448,525]
     row(408,["Checkpoint","Train loss","Valid loss","Train IoU","Valid IoU","Gap (pp)"],x,True)
@@ -198,10 +199,10 @@ def replication_page(pdf, root, stats, audit):
         row(433+i*23,["Baseline (FP32 transfer)" if i==0 else "All three tasks",
             *[f"{float(a[k]['cross_entropy']):.4f}" for k in ("train","valid")],
             *[f"{n:.2%}" for n in v],f"{100*(v[0]-v[1]):.2f}"],x)
-    line(36,490,fill("Loss is pixel cross-entropy. IoU columns show mean intersection over union across classes. Both checkpoints score lower on validation tiles, consistent with overfitting. The final three-task training log reports a much lower segmentation loss than the fixed-checkpoint audit.",96))
-    line(36,580,fill("Training used changing weights and batch statistics. The audit used fixed weights and stored statistics. These measurements cannot identify when the gap emerged or isolate its cause.",96))
+    line(36,490,fill("The baseline achieved near-perfect training mIoU. The three-task model had the larger training-to-validation gap in mIoU and the larger increase in pixel cross-entropy. Both patterns are consistent with overfitting.",94))
+    line(36,574,fill("The audit covered the baseline and the three-task model only. It cannot determine whether the classification pair overfit, prove memorization, or quantify how much the small training set contributed to the baseline's Benin advantage.",94))
     line(36,659,"What the comparison supports",14,True)
-    line(36,690,fill("The classification pair is a candidate for further testing. The smaller second margin warrants caution. Neither cloud masking nor the all-task model was repeated at seed 43.",95))
+    line(36,690,fill("The classification pair led twice, but its margin narrowed to under one point. Two seeds and different numerical precision leave the robustness of that lead unresolved. Only seed 42 covered the three-task and recalibrated comparisons.",95))
     line(36,757,"Evidence    /    seed_results.csv    •    seed_summary.csv    •    loss_audit.csv",9,True,True)
     pdf.savefig(fig)
     plt.close(fig)

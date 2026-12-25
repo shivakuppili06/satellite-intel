@@ -41,10 +41,10 @@ def render(root):
     def stripe(y):
         ax.add_patch(Rectangle((32,y-5),548,22,color="#edf5f6",lw=0))
 
-    text(36, 28, "SATELLITE INTEL    /    CONTROLLED COMPARISON", 10, True, green)
+    text(36, 28, "SATELLITE INTEL    /    FOUR-MODEL COMPARISON     /     SEED 42", 10, True, green)
     text(35, 54, "Crop segmentation across countries", 22, True)
     text(36, 94, f"{len(rows)} evaluations saved    /    {len(drift)} feature comparisons saved", 11, True, green)
-    text(36, 123, "Each model trains on Benin imagery for 50 epochs. A frozen encoder and a new output layer\nare then used to adapt the decoder to South Africa for 15 epochs. Dashes mark pending results.")
+    text(36, 123, "Each model trains on Benin imagery for 50 epochs. A frozen encoder and a new output layer\nare then used to adapt the decoder to South Africa for 15 epochs. SA denotes South Africa.")
     text(36, 173, "Validation and transfer scores", 15, True)
     baseline = rows.get(("segmentation_segmentation_only",""))
     fp32 = baseline and baseline.get("precision") == "FP32"
@@ -70,7 +70,7 @@ def render(root):
                 "used mixed precision. Precision may affect comparisons.")
     if fp32:
         text(36, 329, note, 9)
-    text(36, 375, "SA denotes South Africa. BN adds batch normalization recalibration before decoder fine-tuning.", 9)
+    text(36, 375, "BN indicates batch normalization recalibration on target training tiles before decoder fine-tuning.", 9)
     cloud = rows.get(("seg_cloud",""))
     if baseline and cloud:
         delta = 100*(cloud["sa_test"]["mIoU"]-baseline["sa_test"]["mIoU"])
@@ -121,8 +121,8 @@ def render(root):
     if len(drift) == 16 and all((name,"") in rows for name in names):
         order = sorted(names, key=lambda k: drift[k,"layer4"])
         ranking = sorted(names, key=lambda k: -rows[k,""]["sa_test"]["mIoU"])
-        if order == ranking:
-            text(36,629,"Lower stage 4 drift tracks higher standard transfer mIoU here. Four models cannot establish prediction.",8,True,green)
+        if order == ranking and all(sorted(names,key=lambda k: drift[k,layer]) != ranking for layer in ('layer1','layer2','layer3')):
+            text(36,629,"Stage 4 drift ranked standard transfer correctly here. The early layers did not. Four models limit inference.",8,True,green)
             lines += ["Lower layer-4 drift tracked higher standard transfer mIoU in this four-model comparison."]
             for key in order:
                 lines.append(f"- {names[key]} had {drift[key,'layer4']:.4f} drift and {rows[key,'']['sa_test']['mIoU']:.2%} test mIoU.")
@@ -135,7 +135,7 @@ def render(root):
         text(36,646,"Three-task evaluation",14,True)
         text(36,670,evaluation.read_text(encoding="utf8").strip(),9)
         text(36,722,"Training used the downloaded CloudSEN12+ val split. Held-out cloud accuracy is unknown.",9)
-        text(36,743,"Compare within each country. The label sets differ, and this study used one seed.",9,True,green)
+        text(36,743,"Compare within each country. The label sets differ. This page covers seed 42 only.",9,True,green)
     else:
         text(36,646,"How to read the results",14,True)
         text(36,677,"Compare models within each country. The two countries use different label sets.\n"
@@ -144,11 +144,66 @@ def render(root):
     text(36,763,"Future work includes RGB models, ONNX/INT8, independent cloud testing and improved transfer.",8)
     target = root / "transfer-study.pdf"
     tmp = root / "transfer-study.next.pdf"
-    fig.savefig(tmp)
+    from matplotlib.backends.backend_pdf import PdfPages
+    with PdfPages(tmp) as pdf:
+        if root.name == "matched" and (root.parent/"seed_summary.csv").exists() and (root/"loss_audit.csv").exists():
+            with (root.parent/"seed_summary.csv").open(newline="") as f:
+                stats = list(csv.DictReader(f))
+            with (root/"loss_audit.csv").open(newline="") as f:
+                audit = list(csv.DictReader(f))
+            if len(stats)==2 and len(audit)==4:
+                replication_page(pdf, root, stats, audit)
+        pdf.savefig(fig)
     try:
         tmp.replace(target)
     except PermissionError:
         print(f"Report in use. New version saved as {tmp}")
+    plt.close(fig)
+
+
+def replication_page(pdf, root, stats, audit):
+    import matplotlib.pyplot as plt
+    from textwrap import fill
+    fig = plt.figure(figsize=(8.5,11))
+    def line(x,y,msg,size=10,bold=False,green=False):
+        fig.text(x/612,1-y/792,msg,fontsize=size,weight="bold" if bold else "normal",
+                 color="#006d63" if green else "#16344a",va="top",linespacing=1.45)
+
+    with (root.parent/"seed_results.csv").open(newline="") as f:
+        scores = {(r["model"],r["seed"]):float(r["sa_pct"]) for r in csv.DictReader(f)}
+    pair,base="seg_cls","segmentation_segmentation_only"
+    delta=[scores[pair,k]-scores[base,k] for k in ("42","43")]
+    line(36,30,"SATELLITE INTEL    /    STANDARD TRANSFER    /    SEEDS 42 AND 43",10,True,True)
+    line(36,60,"Crop segmentation across two seeds",21,True)
+    line(36,105,"Classification led in both runs" if min(delta)>0 else "Results varied by seed",16,True,True)
+    line(36,138,fill(f"Adding classification changed South Africa test mIoU by {delta[0]:+.2f} points at seed 42 and {delta[1]:+.2f} at seed 43. The average difference was {sum(delta)/2:+.2f} points. Only these two models repeated standard transfer.",94))
+    def row(y,cols,positions,bold=False):
+        for x,v in zip(positions,cols):
+            line(x,y,v,9,bold,bold)
+    x=[36,202,271,341,454]
+    row(205,["Source","SA 42","SA 43","SA mean ± SD","Benin mean ± SD"],x,True)
+    for i,r in enumerate(stats):
+        m=r["model"]
+        row(230+i*23,["With classification (AMP)" if m==pair else "Baseline (FP32 transfer)",
+            *[f"{scores[m,k]:.2f}%" for k in ("42","43")],
+            *[f"{float(r[k+'_mean']):.2f} ± {float(r[k+'_sample_sd']):.2f}%" for k in ("sa","benin")]],x)
+    line(36,281,fill("The baseline used FP32 after numerical instability. The classification pair used mixed precision. This difference may affect the ranking. SD is the sample standard deviation. Two runs cannot establish statistical significance.",106),9)
+    line(36,342,"Both models show a training–validation gap",15,True)
+    line(36,372,"Seed 42    /    1,350 training tiles and 400 validation tiles    /    FP32 evaluation",10,True,True)
+    x=[36,202,285,370,448,525]
+    row(408,["Checkpoint","Train loss","Valid loss","Train IoU","Valid IoU","Gap (pp)"],x,True)
+    for i,m in enumerate((base,"multitask")):
+        a={r["split"]:r for r in audit if r["source"]==m}
+        v=[float(a[k]["miou"]) for k in ("train","valid")]
+        row(433+i*23,["Baseline (FP32 transfer)" if i==0 else "All three tasks",
+            *[f"{float(a[k]['cross_entropy']):.4f}" for k in ("train","valid")],
+            *[f"{n:.2%}" for n in v],f"{100*(v[0]-v[1]):.2f}"],x)
+    line(36,490,fill("Loss is pixel cross-entropy. IoU columns show mean intersection over union across classes. Both checkpoints score lower on validation tiles, consistent with overfitting. The final three-task training log reports a much lower segmentation loss than the fixed-checkpoint audit.",96))
+    line(36,580,fill("Training used changing weights and batch statistics. The audit used fixed weights and stored statistics. These measurements cannot identify when the gap emerged or isolate its cause.",96))
+    line(36,659,"What the comparison supports",14,True)
+    line(36,690,fill("The classification pair is a candidate for further testing. The smaller second margin warrants caution. Neither cloud masking nor the all-task model was repeated at seed 43.",95))
+    line(36,757,"Evidence    /    seed_results.csv    •    seed_summary.csv    •    loss_audit.csv",9,True,True)
+    pdf.savefig(fig)
     plt.close(fig)
 
 

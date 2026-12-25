@@ -14,13 +14,24 @@ def main():
     torch.set_num_threads(2)
     root = Path("outputs/matched")
     config = yaml.safe_load((root/"run.yaml").read_text())
-    with (root/"loss_audit.csv").open("x", newline="") as f:
+    path = root/"loss_audit.csv"
+    done = set()
+    if path.exists() and path.stat().st_size:
+        with path.open(newline="") as previous:
+            for row in csv.DictReader(previous):
+                if not row["miou"]:
+                    raise ValueError("Incomplete audit row. Inspect before resuming.")
+                done.add((row["source"],row["split"]))
+    with path.open("a", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["source","split","tiles","cross_entropy","miou"])
+        if not f.tell():
+            writer.writerow(["source","split","tiles","cross_entropy","miou"])
         for name in ("segmentation_segmentation_only","multitask"):
             model, state = load_checkpoint_model(root/"checkpoints"/(name+"_best.pt"),config,torch.device("cpu"))
             del state
             for split in ("valid","train"):
+                if (name,split) in done:
+                    continue
                 ds = build_eval_dataset("segmentation",config,split)
                 counts = torch.zeros(49,dtype=torch.int64)
                 loss = 0.

@@ -209,8 +209,8 @@ def page():
         command = next((s for s in reversed(seed_log.splitlines()) if "scripts/train.py" in s), "")
         tail = read("seed_progress.log", 4096).splitlines()
         latest = "Seed study complete" if "Seed study complete" in seed_log else (tail[-1] if tail else "Starting")
-        done = sum(len(list((ROOT/f"seed{seed}").glob("*_ood_probe*.json"))) for seed in (43,44))
-        cards.insert(0, f"<section><h2>Seeds 43 and 44 · {done}/8 transfer results</h2><code>{escape(command)}</code><p>Baseline transfer uses FP32 after instability. Classification transfer uses mixed precision.</p></section>")
+        done = len(list((ROOT/"seed43").glob("*_best_ood_probe.json")))
+        cards.insert(0, f"<section><h2>Seed 43 · {done}/2 plain transfer results</h2><code>{escape(command)}</code><p>Baseline transfer uses FP32 after instability. Classification transfer uses mixed precision.</p></section>")
     progress = re.search(r"(\d+)%\|", latest)
     bar = f'<progress max="100" value="{progress[1]}"></progress>' if progress else ""
     return f"""<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=10>

@@ -1,6 +1,6 @@
 # Satellite Image Intelligence — Multi-Task Pipeline
 
-Lightweight, domain-robust satellite image intelligence pipeline combining:
+Experimental satellite image intelligence pipeline combining:
 - **Classification** — GEO-Bench `m-bigearthnet` (real BigEarthNet data, 43-class multi-label, 10 real European countries)
 - **Segmentation** — GEO-Bench `m-cashew-plant` (Benin) + `m-SA-crop-type` (South Africa) — real cross-hemisphere domain-shift pair
 - **Cloud and shadow masking** — CloudSEN12+ (separate source — not part of GEO-Bench, confirmed by inspecting the installed package)
@@ -106,14 +106,46 @@ had 0.9991 and 5.72%. Cloud masking had the lowest drift in layers 1 through
 models, a precision difference and a changed ranking after recalibration
 limit this to a descriptive association. See [all 16 measurements](results/feature_shift.csv).
 
+### Standard transfer across two seeds
+
+| Source | Seed 42 SA | Seed 43 SA | SA mean ± SD | Benin validation mean ± SD |
+|---|---:|---:|---:|---:|
+| Segmentation + classification (mixed precision) | 9.33% | 8.56% | 8.95 ± 0.54% | 58.04 ± 1.07% |
+| Segmentation only (FP32 transfer after instability) | 5.72% | 7.58% | 6.65 ± 1.32% | 79.05 ± 1.28% |
+
+The classification pair led the baseline on South African test mIoU in both runs.
+Its lead narrowed from 3.62 to 0.98 percentage points, averaging 2.30 points
+using unrounded scores. Seed 43 fell within the proposed 7–12% range.
+Two seeds establish the observed ordering only. They cannot establish
+statistical significance, a stable effect size or a causal explanation.
+The comparison with all three tasks and the recalibrated results remain
+single-seed observations. SD is the sample standard deviation across seeds.
+
+[Per-seed scores](results/seed_results.csv) · [Summary](results/seed_summary.csv) · [Original four-model results](results/results.csv)
+
+### Generalization check on the selected seed-42 checkpoints
+
+| Model | Train loss | Validation loss | Train mIoU | Validation mIoU | Gap |
+|---|---:|---:|---:|---:|---:|
+| Segmentation only (FP32 transfer) | 0.0254 | 1.2887 | 99.23% | 78.12% | 21.11 pp |
+| All three | 0.7388 | 2.1059 | 80.11% | 56.41% | 23.70 pp |
+
+The [audit](results/loss_audit.csv) measured both splits in FP32 evaluation
+mode. Both gaps are consistent with overfitting. The logged three-task
+segmentation loss of 0.0057 at epoch 50 differs sharply from the fixed
+checkpoint training loss of 0.7388. Training used changing weights and
+batch statistics. Evaluation used saved weights and fixed statistics.
+The audit cannot separate these effects or identify the onset of overfitting.
+These measurements are separate from the original mixed-precision evaluation.
+
 ### Replication and demo checks
 
-The tables above use seed 42. Run `python scripts/seed_study.py` after the
+The four-model comparison used seed 42. Run `python scripts/seed_study.py` after the
 matched study to fit only the classification pair and segmentation baseline
-at seeds 43 and 44. Each model gets 50 source epochs and both 15-epoch
-transfer variants. Keep one queue active. Recovery uses separate seed
+at seed 43. Each model gets 50 source epochs and one 15-epoch plain
+transfer run. Keep one queue active. Recovery uses separate seed
 folders. The script emits raw scores and reports mean and sample standard
-deviation in percentage points only for complete three-seed groups.
+deviation in percentage points only for complete two-seed groups.
 Repeating seeds measures sensitivity to initialization and sample order.
 It cannot resolve the FP32 versus mixed-precision comparison.
 

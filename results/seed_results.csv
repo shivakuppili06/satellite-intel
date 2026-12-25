@@ -1,0 +1,5 @@
+model,seed,bn,precision,benin_pct,sa_pct
+seg_cls,42,False,AMP,58.7941152380831,9.331131912138986
+seg_cls,43,False,AMP,57.27794571278997,8.562664249297914
+segmentation_segmentation_only,42,False,FP32,78.14955270961998,5.715690748608278
+segmentation_segmentation_only,43,False,FP32,79.9536785706308,7.579069748118587

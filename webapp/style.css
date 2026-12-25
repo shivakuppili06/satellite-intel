@@ -58,6 +58,10 @@ h3{font-size:15px;letter-spacing:0}
 #reset{font-size:12px}
 aside{padding:21px 23px}
 aside label{display:block;font-weight:600}
+#replication{margin-top:10px;font-size:13px;line-height:1.5}
+#replication summary{cursor:pointer;color:#006653;font-weight:600}
+#replication table{width:100%;text-align:right;font-variant-numeric:tabular-nums}
+#replication tr>:first-child{text-align:left}
 aside meter{display:block;width:100%;height:12px;margin:4px 0 8px;accent-color:#126b52}
 #classification div{font-weight:600;line-height:1.3;margin-top:6px}
 #model{margin:7px 0}

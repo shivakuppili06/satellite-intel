@@ -2,7 +2,9 @@
 
 ## 1. Why did most comparisons use only one seed?
 
-We used seed 42 to compare four training setups under the same schedule, with and without batch normalization recalibration. We spent the remaining GPU time repeating the two models central to our question under standard transfer. Adding classification beat segmentation alone by 3.62 percentage points at seed 42 and 0.98 at seed 43. The order held, but the size of the gain varied. We cannot claim significance or extend that replication to all three tasks or recalibration.
+We used seed 42 to compare four training setups with and without batch normalization recalibration. We spent the remaining GPU time repeating the two models central to our question under standard transfer. The classification pair led segmentation alone by +3.62 percentage points at seed 42 and +0.98 at seed 43. This preliminary trend cannot establish a robust effect or extend to the three-task or recalibrated runs.
+
+The baseline scored 78.15% in the original Benin validation run. The seed-42 FP32 audit measured 99.23% on training tiles and 78.12% on validation tiles. This 21.11-point gap suggests overfitting. The three-task gap was larger at 23.70 points. The audit excluded the classification pair and cannot quantify any inflation in the validation scores.
 
 ## 2. Why did the study mix FP32 and FP16?
 

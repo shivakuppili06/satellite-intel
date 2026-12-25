@@ -24,6 +24,9 @@ from PIL import Image, ImageOps
 
 DB = ROOT / "outputs/atlas.sqlite3"
 STUDY = ROOT / "outputs/matched"
+CHECKPOINTS = STUDY / "checkpoints"
+if ROOT.name == "Source-Code" and (ROOT.parent/"Trained-Models").is_dir():
+    CHECKPOINTS = ROOT.parent / "Trained-Models"
 MODELS = {"multitask": "All Three", "seg_only": "Segmentation Only",
           "seg_cls": "Seg + Classification", "seg_cloud": "Seg + Cloud"}
 CLOUD = ["#426de0", "#ebe9ff", "#57b8bc", "#493667"]
@@ -62,7 +65,7 @@ def predict(data, model):
         torch.set_num_threads(2)
         cfg = yaml.safe_load((ROOT/"configs/default.yaml").read_text(encoding="utf8"))
         stem = "segmentation_segmentation_only" if model == "seg_only" else model
-        weights = STUDY / "checkpoints" / (stem + "_best.pt")
+        weights = CHECKPOINTS / (stem + "_best.pt")
         MODEL = ACTIVE = None
         MODEL, state = load_checkpoint_model(weights, cfg, torch.device("cpu"))
         del state

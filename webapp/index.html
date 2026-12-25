@@ -24,7 +24,17 @@
 <div id="modelBox">
 <label for="model">Model selector</label>
 <select id="model"><option value="multitask">All Three</option><option value="seg_only">Segmentation Only</option><option value="seg_cls">Seg + Classification</option><option value="seg_cloud">Seg + Cloud</option></select>
-<div id="scores" role="status"></div><div id="classification"></div>
+<div id="scores" role="status"></div>
+<details id="replication">
+<summary>Compare seeds 42 and 43</summary>
+<p>South Africa test mIoU with standard transfer</p>
+<table><thead><tr><th>Model</th><th>42</th><th>43</th></tr></thead>
+<tbody><tr><td>Seg + classification</td><td>9.33%</td><td>8.56%</td></tr>
+<tr><td>Baseline (FP32)</td><td>5.72%</td><td>7.58%</td></tr></tbody></table>
+<p>The lead narrowed from +3.62 to +0.98 percentage points. This trend is preliminary. The baseline used FP32 after instability and the classification pair used mixed precision.</p>
+<p>The seed-42 Benin baseline scored 78.15% on validation. Its FP32 audit found 99.23% on training tiles and 78.12% on validation tiles, consistent with overfitting.</p>
+</details>
+<div id="classification"></div>
 </div>
 <label for="mode">Analysis layer</label>
 <select id="mode"><option value="mask">Land cover segmentation</option><option value="ndvi">Vegetation index (NDVI)</option><option value="cloud">Cloud mask</option></select>
